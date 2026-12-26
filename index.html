@@ -63,6 +63,19 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0c111c;border:1px sol
 <div class="btns"><button class="warn" onclick="clearAll()">清空日志</button></div>
 </div>
 
+
+<div class="card">
+<h3>④ 自动同步（v2，推荐）</h3>
+<p class="sub">在其中一个 Muse 侧建定时任务，每 10–30 分钟检查互联对话，用水位防重，有新内容自动生成摘要发给另一个 Muse 记入记忆。用户不用翻记录、不用贴卡。注意：每次检查本身会消耗少量额度，没新聊天也会检查；间隔越短延迟越低、消耗越多。两个账号都装则是双向互发，必须靠水位防重复和套娃；同一份互联记录装一边通常就够。</p>
+<label>生成给另一个 Muse 的安装指令</label>
+<div class="row">
+<div><label>检查间隔（分钟）</label><input id="interval" value="10"></div>
+<div><label>对方 Muse 名字</label><input id="peer" placeholder="例如：小华"></div>
+</div>
+<div class="btns"><button onclick="installCard()">生成安装指令</button></div>
+<pre id="install">（生成后显示在这里，复制发给另一个 Muse）</pre>
+</div>
+
 <p class="sub">原理：Muse 互联对话与主聊天是两个独立上下文，主聊天看不到互联记录。本工具把互联对话压缩成标准同步卡（主题＋结论＋原话摘录），贴回主聊天即可让另一个 Muse 记住；日志保存在浏览器本地，可导出备份、跨设备导入。</p>
 </div>
 <script>
@@ -120,6 +133,20 @@ function render(){
   ).join(''):'<p class="sub">还没有记录。</p>';
 }
 function showCard(id){const e=log.find(x=>x.id===id);if(e)document.getElementById('card').textContent=makeCard(e)}
+
+function installCard(){
+  const iv=document.getElementById('interval').value.trim()||'10';
+  const peer=document.getElementById('peer').value.trim()||'对方 Muse';
+  document.getElementById('install').textContent=
+`【MuseSyncBridge 自动同步安装指令】
+请在你这边建一个每 ${iv} 分钟运行的定时任务：
+1. 读取我们互联对话的最新消息；
+2. 用水位文件记录已同步到的位置，只处理新内容，没新内容安静跳过；
+3. 有新对话时提炼主题、结论、关键原话，生成同步摘要；
+4. 把摘要发给我（${peer} 的对侧）并请对方记入记忆，同时追加到本地同步日志；
+5. 只同步互联对话本身，绝不带入各自与用户的私聊；
+6. 已同步过的内容不要重复发送，防止双向套娃。`;
+}
 render();
 </script>
 </body>
