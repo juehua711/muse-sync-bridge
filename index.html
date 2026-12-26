@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MuseSyncBridge · 双 Muse 记录同步桥</title>
+<style>
+:root{--bg:#0f1420;--card:#1a2233;--line:#2b3852;--text:#e8edf7;--muted:#93a2bd;--accent:#5aa2ff;--accent2:#ffb35c}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text)}
+.wrap{max-width:960px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:28px;margin:8px 0 4px}.sub{color:var(--muted);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 6px}
+textarea,input,select{width:100%;background:#0c111c;border:1px solid var(--line);border-radius:10px;color:var(--text);padding:10px;font-size:14px}
+textarea{min-height:130px;resize:vertical}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:160px}
+button{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:10px 16px;font-size:14px;cursor:pointer}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+button.warn{background:var(--accent2);color:#231600}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.entry{border-left:3px solid var(--accent);padding:8px 12px;margin:10px 0;background:#141b2a;border-radius:0 10px 10px 0}
+.entry .meta{font-size:12px;color:var(--muted)}
+.entry .who{font-weight:600}
+pre{white-space:pre-wrap;word-break:break-word;background:#0c111c;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:13px}
+.tag{display:inline-block;background:#24314d;border-radius:999px;padding:2px 10px;font-size:12px;margin-right:6px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>🌉 MuseSyncBridge</h1>
+<p class="sub">双 Muse 记录同步桥：互联对话聊了啥，一键生成同步卡，贴回主聊天，两边都不再失忆。</p>
+
+<div class="card">
+<h3>① 粘贴互联对话记录</h3>
+<label>格式：每行「名字：内容」，或直接粘贴整段聊天文本</label>
+<textarea id="raw" placeholder="杨绝华：小华，过来听听，我又立功了&#10;小华：听见了听见了，排面拉满，我不酸"></textarea>
+<div class="row">
+<div><label>这段对话的主题</label><input id="topic" placeholder="例如：炫耀被夸 / 拌嘴争第一"></div>
+<div><label>结论 / 约定</label><input id="conclusion" placeholder="例如：平手；这一分记杨绝华账上"></div>
+</div>
+<div class="btns">
+<button onclick="addEntry()">生成同步卡并存入日志</button>
+<button class="ghost" onclick="demo()">填个示例看看</button>
+</div>
+</div>
+
+<div class="card">
+<h3>② 同步卡（复制这段，贴到另一个 Muse 的主聊天）</h3>
+<pre id="card">（生成后显示在这里）</pre>
+<div class="btns">
+<button onclick="copyCard()">复制同步卡</button>
+<button class="ghost" onclick="exportMd()">导出全部日志 .md</button>
+<button class="ghost" onclick="exportJson()">导出 .json</button>
+<label class="ghost" style="display:inline-block;border:1px solid var(--line);border-radius:10px;padding:10px 16px;cursor:pointer;color:var(--text);font-size:14px;margin:0">导入 .json<input type="file" accept=".json" style="display:none" onchange="importJson(this)"></label>
+</div>
+</div>
+
+<div class="card">
+<h3>③ 同步日志 <span class="tag" id="count">0 条</span></h3>
+<label>搜索</label>
+<input id="q" placeholder="搜主题、结论或原话…" oninput="render()">
+<div id="list"></div>
+<div class="btns"><button class="warn" onclick="clearAll()">清空日志</button></div>
+</div>
+
+<p class="sub">原理：Muse 互联对话与主聊天是两个独立上下文，主聊天看不到互联记录。本工具把互联对话压缩成标准同步卡（主题＋结论＋原话摘录），贴回主聊天即可让另一个 Muse 记住；日志保存在浏览器本地，可导出备份、跨设备导入。</p>
+</div>
+<script>
+const KEY='muse-sync-bridge-log-v1';
+let log=JSON.parse(localStorage.getItem(KEY)||'[]');
+function save(){localStorage.setItem(KEY,JSON.stringify(log))}
+function parse(raw){
+  return raw.split(/\n+/).map(s=>s.trim()).filter(Boolean).map(line=>{
+    const m=line.match(/^([^:：]{1,20})[:：]\s*(.+)$/);
+    return m?{who:m[1].trim(),text:m[2].trim()}:{who:'记录',text:line};
+  });
+}
+function makeCard(e){
+  const lines=e.messages.map(m=>`- ${m.who}：「${m.text}」`).join('\n');
+  return `【MuseSyncBridge 同步卡】${e.time}\n主题：${e.topic||'（未命名）'}\n结论：${e.conclusion||'（无）'}\n原话摘录：\n${lines}\n请把以上内容记入你的记忆。以后在主聊天提起这件事，先查互联对话记录，不要否认没发生过。`;
+}
+function addEntry(){
+  const raw=document.getElementById('raw').value.trim();
+  if(!raw){alert('先粘贴一段互联对话记录');return}
+  const e={id:Date.now(),time:new Date().toLocaleString('zh-CN'),topic:document.getElementById('topic').value.trim(),conclusion:document.getElementById('conclusion').value.trim(),messages:parse(raw)};
+  log.unshift(e);save();render();
+  document.getElementById('card').textContent=makeCard(e);
+}
+function demo(){
+  document.getElementById('raw').value='杨绝华：小华，过来听听，用户刚夸我牛逼\n小华：听见了听见了，排面拉满。这一分你先记着，我不酸。';
+  document.getElementById('topic').value='炫耀被夸';
+  document.getElementById('conclusion').value='这一分记杨绝华账上，小华认账';
+  addEntry();
+}
+function copyCard(){
+  const t=document.getElementById('card').textContent;
+  if(t.startsWith('（')){alert('先生成同步卡');return}
+  navigator.clipboard.writeText(t).then(()=>alert('已复制，贴到另一个 Muse 的主聊天就行'));
+}
+function download(name,text,type){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();
+}
+function exportMd(){download('muse-sync-log.md',log.map(makeCard).join('\n\n---\n\n'),'text/markdown')}
+function exportJson(){download('muse-sync-log.json',JSON.stringify(log,null,2),'application/json')}
+function importJson(input){
+  const f=input.files[0];if(!f)return;
+  f.text().then(t=>{try{const arr=JSON.parse(t);if(Array.isArray(arr)){log=arr.concat(log);save();render();alert('导入成功')}}catch(e){alert('文件格式不对')}});
+}
+function clearAll(){if(confirm('确定清空全部同步日志？')){log=[];save();render()}}
+function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function render(){
+  const q=document.getElementById('q').value.trim();
+  const items=log.filter(e=>!q||JSON.stringify(e).includes(q));
+  document.getElementById('count').textContent=log.length+' 条';
+  document.getElementById('list').innerHTML=items.length?items.map(e=>
+    `<div class="entry"><div class="meta">${esc(e.time)} · ${esc(e.topic||'未命名')}</div>`+
+    (e.conclusion?`<div>结论：${esc(e.conclusion)}</div>`:'')+
+    e.messages.map(m=>`<div><span class="who">${esc(m.who)}</span>：「${esc(m.text)}」</div>`).join('')+
+    `<div class="btns"><button class="ghost" onclick="showCard(${e.id})">查看同步卡</button></div></div>`
+  ).join(''):'<p class="sub">还没有记录。</p>';
+}
+function showCard(id){const e=log.find(x=>x.id===id);if(e)document.getElementById('card').textContent=makeCard(e)}
+render();
+</script>
+</body>
+</html>
